@@ -350,20 +350,20 @@
 
   <section class="card">
     <h2><span class="step-num">2</span> Report settings</h2>
-    <p class="sub">These values apply to every row in the generated report. They aren't present in the source exports, so fill them in here (you can still edit individual rows later).</p>
+    <p class="sub">These values apply to every row in the generated report. They aren't present in the source exports, so they're pre-filled from a previously completed report for this client &mdash; check them and adjust if anything changed since then.</p>
     <div class="field-grid">
       <div class="field">
         <label for="f-supervisor">Supervisor Name</label>
-        <input type="text" id="f-supervisor" placeholder="Full name of the WestRock plant contact" />
+        <input type="text" id="f-supervisor" value="Robert Clifton" placeholder="Full name of the WestRock plant contact" />
       </div>
       <div class="field">
         <label for="f-division">Division</label>
         <select id="f-division">
           <option value="">— Select —</option>
           <option>Consumer: Food &amp; Beverage</option>
-          <option>Consumer: Merchandising Displays</option>
+          <option selected>Consumer: Merchandising Displays</option>
           <option>Consumer: Multi-Packing Solutions</option>
-          <option selected>Corrugated: Corrugated Container</option>
+          <option>Corrugated: Corrugated Container</option>
           <option>Home Office</option>
           <option>Mills: Consumer</option>
           <option>Mills: Containerboard</option>
@@ -373,7 +373,7 @@
       </div>
       <div class="field">
         <label for="f-department">Department <span class="opt">(optional)</span></label>
-        <input type="text" id="f-department" placeholder="e.g. Production" />
+        <input type="text" id="f-department" value="General Labor" placeholder="e.g. Production" />
       </div>
       <div class="field">
         <label for="f-start">Start Date <span class="opt">(report period)</span></label>
@@ -546,7 +546,7 @@
     if (!allRows.length) return;
     const titles = new Set();
     allRows.forEach(r => {
-      const t = (r["Position Title"] || "").toString().trim();
+      const t = stripShiftFromTitle((r["Position Title"] || "").toString().trim());
       if (t) titles.add(t);
     });
     const body = document.getElementById("mapping-body");
@@ -616,6 +616,35 @@
     return hour < 12 ? "A Shift" : "B Shift";
   }
 
+  // The client's own completed reports spell out job titles without a shift qualifier
+  // (e.g. "Production Associate", not "Production Associate - A Shift") even though the
+  // source export's title sometimes includes one — the shift still determines whether two
+  // rows get combined or kept separate, it just isn't shown in the Job Title text itself.
+  const SHIFT_SUFFIX_RE = /\(?\s*[-–—]?\s*\b([ABC])\s*Shift\b\)?\s*$/i;
+
+  function extractShiftFromTitle(title) {
+    const m = title.match(SHIFT_SUFFIX_RE);
+    return m ? (m[1].toUpperCase() + " Shift") : null;
+  }
+
+  function stripShiftFromTitle(title) {
+    return title.replace(SHIFT_SUFFIX_RE, "").trim();
+  }
+
+  const STATE_NAMES = {
+    AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+    CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+    FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+    IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana",
+    ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota",
+    MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada",
+    NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+    NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon",
+    PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+    TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia",
+    WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+  };
+
   function parseAddress(addr) {
     if (!addr) return { street: "", city: "", state: "" };
     const parts = String(addr).split(",").map(p => p.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -624,7 +653,8 @@
     let state = "";
     if (parts[2]) {
       const sm = parts[2].match(/[A-Za-z]{2}/);
-      state = sm ? sm[0].toUpperCase() : parts[2];
+      const abbr = sm ? sm[0].toUpperCase() : "";
+      state = STATE_NAMES[abbr] || parts[2];
     }
     return { street, city, state };
   }
@@ -677,8 +707,9 @@
     allRows.forEach(r => {
       const externalId = String(r["Crew Member External ID"]).trim();
       const name = String(r["Crew Member Name"]).trim();
-      const title = (r["Position Title"] || "").toString().trim();
-      const shiftTag = deriveShiftTag(excelHourOf(r["Time In"]));
+      const rawTitle = (r["Position Title"] || "").toString().trim();
+      const title = stripShiftFromTitle(rawTitle);
+      const shiftTag = extractShiftFromTitle(rawTitle) || deriveShiftTag(excelHourOf(r["Time In"]));
       const key = externalId + "||" + title + "||" + shiftTag;
       if (!groups.has(key)) {
         groups.set(key, {
@@ -734,20 +765,12 @@
         assignmentId = g.externalId + "-" + seen;
       }
 
-      // Only append the derived shift tag when the source title doesn't already spell it out
-      // (e.g. "Production Associate - A Shift" is left as-is; "Warehouse Associate" becomes
-      // "Warehouse Associate - A Shift" / "- B Shift" so split rows are distinguishable).
-      let displayTitle = g.title;
-      if (g.shiftTag && !/shift/i.test(g.title)) {
-        displayTitle = g.title + " - " + g.shiftTag;
-      }
-
       output.push({
         "Supplier Name": SUPPLIER_NAME,
         "Assignment ID": assignmentId,
         "Associate Name": g.name,
         "Supervisor Name": supervisor,
-        "Job Title": displayTitle,
+        "Job Title": g.title,
         "Job Category": state.titleCategoryMap[g.title] || "",
         "Department": department,
         "Division": division,
@@ -758,13 +781,13 @@
         "Plant State": addr.state,
         "Regular Time Pay Rate": regPay,
         "Regular Time Bill Rate": regBill,
-        "Regular Time Markup": regPay ? round2(regBill / regPay) : "",
+        "Regular Time Markup": regPay ? round2((regBill - regPay) / regPay) : "",
         "Overtime Pay Rate": otPay,
         "Overtime Bill Rate": otBill,
-        "Overtime Markup": otPay ? round2(otBill / otPay) : "",
+        "Overtime Markup": otPay ? round2((otBill - otPay) / otPay) : "",
         "Double Time Pay Rate": dtPay,
         "Double Time Bill Rate": dtBill,
-        "Double Time Markup": dtPay ? round2(dtBill / dtPay) : "",
+        "Double Time Markup": dtPay ? round2((dtBill - dtPay) / dtPay) : "",
         "Sum Regular Time Bill Hours": sumReg,
         "Sum Overtime Bill Hours": sumOT,
         "Sum Double Time Bill Hours": sumDT,
