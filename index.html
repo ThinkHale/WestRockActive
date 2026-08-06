@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WestRock Active Worker Report Formatter</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --navy: #0f2a43;
+    --navy-light: #163a5c;
+    --accent: #1f6fb2;
+    --accent-light: #eaf3fb;
+    --green: #1c8a53;
+    --amber: #b5760a;
+    --red: #b3261e;
+    --border: #d8dee5;
+    --bg: #f4f6f8;
+    --card: #ffffff;
+    --text: #1c2530;
+    --text-muted: #5b6773;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  header {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
+    color: #fff;
+    padding: 28px clamp(16px, 4vw, 48px);
+  }
+  header h1 {
+    margin: 0 0 4px 0;
+    font-size: 1.5rem;
+    letter-spacing: 0.2px;
+  }
+  header p {
+    margin: 0;
+    color: #cfe0ee;
+    font-size: 0.95rem;
+    max-width: 800px;
+  }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px clamp(16px, 4vw, 48px) 80px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 22px;
+    margin-bottom: 20px;
+  }
+  .card h2 {
+    margin: 0 0 4px 0;
+    font-size: 1.05rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    flex: none;
+  }
+  .card .sub {
+    margin: 0 0 16px 0;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+  }
+  .upload-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 18px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    background: #fbfcfd;
+  }
+  .drop:hover, .drop.dragover {
+    border-color: var(--accent);
+    background: var(--accent-light);
+  }
+  .drop input { display: none; }
+  .drop .label {
+    font-weight: 600;
+    font-size: 0.92rem;
+    margin-bottom: 4px;
+  }
+  .drop .hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  .file-status {
+    margin-top: 10px;
+    font-size: 0.85rem;
+    display: none;
+  }
+  .file-status.ok { color: var(--green); display: block; }
+  .file-status.err { color: var(--red); display: block; }
+
+  .field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px 18px;
+  }
+  label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  label .opt {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  input[type=text], input[type=date], input[type=number], select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    background: #fff;
+    color: var(--text);
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .field { margin-bottom: 4px; }
+  details.advanced {
+    margin-top: 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  details.advanced summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .mapping-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    font-size: 0.87rem;
+  }
+  .mapping-table th, .mapping-table td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mapping-table select { min-width: 200px; }
+  .placeholder-note {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-style: italic;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    border-radius: 7px;
+    padding: 10px 18px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: filter .15s, opacity .15s;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.secondary { background: #fff; color: var(--accent); border-color: var(--accent); }
+  button.secondary:hover:not(:disabled) { background: var(--accent-light); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+
+  .banner {
+    padding: 10px 14px;
+    border-radius: 7px;
+    font-size: 0.85rem;
+    margin-top: 12px;
+    display: none;
+  }
+  .banner.show { display: block; }
+  .banner.warn { background: #fdf3e3; color: #6b4a06; border: 1px solid #f0d9a8; }
+  .banner.info { background: var(--accent-light); color: #1a4e77; border: 1px solid #bcdcf3; }
+  .banner.success { background: #e8f6ee; color: #145c34; border: 1px solid #b9e5cb; }
+
+  .summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 4px 0 16px;
+  }
+  .stat {
+    background: #fbfcfd;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    min-width: 130px;
+  }
+  .stat .n { font-size: 1.25rem; font-weight: 700; color: var(--navy); }
+  .stat .l { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .3px; }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    max-height: 560px;
+    overflow-y: auto;
+  }
+  table.results {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+  table.results th {
+    position: sticky;
+    top: 0;
+    background: var(--navy);
+    color: #fff;
+    text-align: left;
+    padding: 8px 10px;
+    font-weight: 600;
+    z-index: 2;
+  }
+  table.results td {
+    padding: 0;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid #edf0f3;
+  }
+  table.results tr:nth-child(even) td { background: #fafbfc; }
+  table.results td input, table.results td select {
+    border: none;
+    border-radius: 0;
+    padding: 6px 8px;
+    width: 100%;
+    min-width: 110px;
+    font-size: 0.82rem;
+    background: transparent;
+  }
+  table.results td input:focus, table.results td select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: #fff;
+  }
+  table.results td.num input { text-align: right; }
+  table.results td.warn-cell input { background: #fdf3e3; }
+
+  footer {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    padding: 20px;
+  }
+  .hidden { display: none !important; }
+  .copy-hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  code {
+    background: #eef1f4;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.85em;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>WestRock Active Worker Report Formatter</h1>
+  <p>Upload the WestRock Bolingbrook and WestRock Indirect exports below. This tool reformats and aggregates the data to match the columns of the client's Active Worker Report so it can be copied and pasted directly into that shared spreadsheet.</p>
+</header>
+
+<main>
+
+  <section class="card">
+    <h2><span class="step-num">1</span> Upload source files</h2>
+    <p class="sub">Both files come from the same export system. The Bolingbrook file is required; the Indirect file is optional but should be included when available.</p>
+    <div class="upload-grid">
+      <div>
+        <div class="drop" id="drop-direct">
+          <div class="label">WestRock Bolingbrook file</div>
+          <div class="hint">Click to browse or drag &amp; drop (.xlsx)</div>
+          <input type="file" id="file-direct" accept=".xlsx,.xls" />
+        </div>
+        <div class="file-status" id="status-direct"></div>
+      </div>
+      <div>
+        <div class="drop" id="drop-indirect">
+          <div class="label">WestRock Indirect file</div>
+          <div class="hint">Click to browse or drag &amp; drop (.xlsx)</div>
+          <input type="file" id="file-indirect" accept=".xlsx,.xls" />
+        </div>
+        <div class="file-status" id="status-indirect"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step-num">2</span> Report settings</h2>
+    <p class="sub">These values apply to every row in the generated report. They aren't present in the source exports, so fill them in here (you can still edit individual rows later).</p>
+    <div class="field-grid">
+      <div class="field">
+        <label for="f-supervisor">Supervisor Name</label>
+        <input type="text" id="f-supervisor" placeholder="Full name of the WestRock plant contact" />
+      </div>
+      <div class="field">
+        <label for="f-division">Division</label>
+        <select id="f-division">
+          <option value="">— Select —</option>
+          <option>Consumer: Food &amp; Beverage</option>
+          <option>Consumer: Merchandising Displays</option>
+          <option>Consumer: Multi-Packing Solutions</option>
+          <option selected>Corrugated: Corrugated Container</option>
+          <option>Home Office</option>
+          <option>Mills: Consumer</option>
+          <option>Mills: Containerboard</option>
+          <option>Mills: Recycling</option>
+          <option>Canada</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-department">Department <span class="opt">(optional)</span></label>
+        <input type="text" id="f-department" placeholder="e.g. Production" />
+      </div>
+      <div class="field">
+        <label for="f-start">Start Date <span class="opt">(report period)</span></label>
+        <input type="date" id="f-start" />
+      </div>
+      <div class="field">
+        <label for="f-end">End Date <span class="opt">(report period)</span></label>
+        <input type="date" id="f-end" />
+      </div>
+    </div>
+
+    <details class="advanced">
+      <summary>Advanced: overtime / double-time pay multipliers</summary>
+      <div class="field-grid" style="margin-top:12px;">
+        <div class="field">
+          <label for="f-ot-mult">Overtime pay multiplier</label>
+          <input type="number" id="f-ot-mult" value="1.5" step="0.05" min="1" />
+        </div>
+        <div class="field">
+          <label for="f-dt-mult">Double-time pay multiplier</label>
+          <input type="number" id="f-dt-mult" value="2" step="0.05" min="1" />
+        </div>
+      </div>
+      <p class="placeholder-note">The source files report the regular / OT / DT <em>bill</em> rate directly. Pay rate for OT and DT is derived as base wage &times; multiplier, since the source export does not include it explicitly. Adjust here if WestRock's OT/DT policy differs.</p>
+    </details>
+  </section>
+
+  <section class="card hidden" id="mapping-card">
+    <h2><span class="step-num">3</span> Map job titles to a Job Category</h2>
+    <p class="sub">Job Category is a required dropdown on the Active Worker Report. Assign a category to each distinct job title found in your uploads (defaults are pre-filled &mdash; review and adjust as needed).</p>
+    <table class="mapping-table" id="mapping-table">
+      <thead><tr><th>Job Title (from source file)</th><th>Job Category</th></tr></thead>
+      <tbody id="mapping-body"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2><span class="step-num">4</span> Generate</h2>
+    <p class="sub">Rows are grouped by worker + job title and hours are summed across the full export so each associate appears once per assignment, matching the "Sum Regular/Overtime/Double Time Bill Hours" and "Monthly Billable Amount" columns on the client report.</p>
+    <div class="actions">
+      <button class="primary" id="btn-generate" disabled>Generate report</button>
+    </div>
+    <div class="banner warn" id="banner-warn"></div>
+    <div class="banner info" id="banner-info"></div>
+  </section>
+
+  <section class="card hidden" id="results-card">
+    <h2><span class="step-num">5</span> Review &amp; copy into the Active Worker Report</h2>
+    <p class="sub">Every cell below is editable. Once it looks right, copy it and paste directly into the client's spreadsheet starting at the first empty data row (below the header row). Column order matches the Template sheet exactly, so a straight paste will land correctly.</p>
+
+    <div class="summary-strip" id="summary-strip"></div>
+
+    <div class="actions">
+      <button class="primary" id="btn-copy">Copy table (no header)</button>
+      <button class="secondary" id="btn-copy-header">Copy with header row</button>
+      <button class="secondary" id="btn-download">Download as .xlsx</button>
+      <span class="copy-hint" id="copy-hint"></span>
+    </div>
+
+    <div class="table-wrap" style="margin-top:14px;">
+      <table class="results" id="results-table">
+        <thead><tr id="results-head"></tr></thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  Runs entirely in your browser &mdash; source files are never uploaded anywhere.
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  const COLUMNS = [
+    "Supplier Name", "Assignment ID", "Associate Name", "Supervisor Name", "Job Title",
+    "Job Category", "Department", "Division", "Start Date", "End Date",
+    "Plant Address", "Plant City", "Plant State",
+    "Regular Time Pay Rate", "Regular Time Bill Rate", "Regular Time Markup",
+    "Overtime Pay Rate", "Overtime Bill Rate", "Overtime Markup",
+    "Double Time Pay Rate", "Double Time Bill Rate", "Double Time Markup",
+    "Sum Regular Time Bill Hours", "Sum Overtime Bill Hours", "Sum Double Time Bill Hours",
+    "Monthly Billable Amount"
+  ];
+  const SUPPLIER_NAME = "EMPLOYBRIDGE (Prologistics, ResourceMFG, ProDrivers, etc)";
+  const JOB_CATEGORY_OPTIONS = [
+    "Light Industrial", "Heavy Industrial", "Information Technology",
+    "Professional", "Admin/Clerical", "Quality/Technical", "Other"
+  ];
+
+  const state = {
+    directRows: null,
+    indirectRows: null,
+    titleCategoryMap: {},
+    generated: null // array of row objects
+  };
+
+  // ---------- File upload wiring ----------
+
+  function wireDrop(dropId, inputId, statusId, onParsed) {
+    const drop = document.getElementById(dropId);
+    const input = document.getElementById(inputId);
+    const status = document.getElementById(statusId);
+
+    drop.addEventListener("click", () => input.click());
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      drop.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        input.files = e.dataTransfer.files;
+        handleFile(input.files[0]);
+      }
+    });
+    input.addEventListener("change", () => {
+      if (input.files && input.files[0]) handleFile(input.files[0]);
+    });
+
+    function handleFile(file) {
+      status.className = "file-status";
+      status.textContent = "Reading " + file.name + "…";
+      status.classList.add("ok");
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          const sheetName = wb.SheetNames[0];
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: null, raw: true });
+          const clean = rows.filter(r => r["Crew Member External ID"] && r["Crew Member Name"]);
+          onParsed(clean);
+          status.className = "file-status ok";
+          status.textContent = "✓ " + file.name + " — " + clean.length + " rows loaded";
+          refreshReadiness();
+        } catch (err) {
+          console.error(err);
+          status.className = "file-status err";
+          status.textContent = "Could not read this file: " + err.message;
+        }
+      };
+      reader.onerror = function () {
+        status.className = "file-status err";
+        status.textContent = "Could not read this file.";
+      };
+      reader.readAsArrayBuffer(file);
+    }
+  }
+
+  wireDrop("drop-direct", "file-direct", "status-direct", (rows) => { state.directRows = rows; buildMapping(); });
+  wireDrop("drop-indirect", "file-indirect", "status-indirect", (rows) => { state.indirectRows = rows; buildMapping(); });
+
+  function refreshReadiness() {
+    document.getElementById("btn-generate").disabled = !(state.directRows || state.indirectRows);
+  }
+
+  // ---------- Job title -> category mapping ----------
+
+  function guessCategory() {
+    return "Light Industrial";
+  }
+
+  function buildMapping() {
+    const allRows = [].concat(state.directRows || [], state.indirectRows || []);
+    if (!allRows.length) return;
+    const titles = new Set();
+    allRows.forEach(r => {
+      const t = (r["Position Title"] || "").toString().trim();
+      if (t) titles.add(t);
+    });
+    const body = document.getElementById("mapping-body");
+    body.innerHTML = "";
+    Array.from(titles).sort().forEach(title => {
+      if (!(title in state.titleCategoryMap)) {
+        state.titleCategoryMap[title] = guessCategory();
+      }
+      const tr = document.createElement("tr");
+      const tdTitle = document.createElement("td");
+      tdTitle.textContent = title;
+      const tdSel = document.createElement("td");
+      const sel = document.createElement("select");
+      JOB_CATEGORY_OPTIONS.forEach(opt => {
+        const o = document.createElement("option");
+        o.value = opt; o.textContent = opt;
+        if (opt === state.titleCategoryMap[title]) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", () => { state.titleCategoryMap[title] = sel.value; });
+      tdSel.appendChild(sel);
+      tr.appendChild(tdTitle);
+      tr.appendChild(tdSel);
+      body.appendChild(tr);
+    });
+    document.getElementById("mapping-card").classList.remove("hidden");
+    refreshReadiness();
+  }
+
+  // ---------- Parsing helpers ----------
+
+  function parseJobDate(str) {
+    if (!str) return null;
+    const m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (!m) return null;
+    let year = parseInt(m[3], 10);
+    if (year < 100) year += 2000;
+    return new Date(year, parseInt(m[1], 10) - 1, parseInt(m[2], 10));
+  }
+
+  function parseAddress(addr) {
+    if (!addr) return { street: "", city: "", state: "" };
+    const parts = String(addr).split(",").map(p => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+    let street = parts[0] || "";
+    let city = parts[1] || "";
+    let state = "";
+    if (parts[2]) {
+      const sm = parts[2].match(/[A-Za-z]{2}/);
+      state = sm ? sm[0].toUpperCase() : parts[2];
+    }
+    return { street, city, state };
+  }
+
+  function num(v) {
+    const n = typeof v === "number" ? v : parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function round2(n) {
+    return Math.round((n + Number.EPSILON) * 100) / 100;
+  }
+
+  function fmtDateForOutput(d) {
+    if (!d) return "";
+    return (d.getMonth() + 1) + "/" + d.getDate() + "/" + d.getFullYear();
+  }
+
+  function inputDateToDisplay(val) {
+    if (!val) return "";
+    const parts = val.split("-");
+    if (parts.length !== 3) return val;
+    return parseInt(parts[1], 10) + "/" + parseInt(parts[2], 10) + "/" + parts[0];
+  }
+
+  // ---------- Core transform ----------
+
+  function generate() {
+    const warnEl = document.getElementById("banner-warn");
+    const infoEl = document.getElementById("banner-info");
+    warnEl.classList.remove("show");
+    infoEl.classList.remove("show");
+
+    const allRows = [].concat(state.directRows || [], state.indirectRows || []);
+    if (!allRows.length) return;
+
+    const supervisor = document.getElementById("f-supervisor").value.trim();
+    const division = document.getElementById("f-division").value;
+    const department = document.getElementById("f-department").value.trim();
+    const startVal = document.getElementById("f-start").value;
+    const endVal = document.getElementById("f-end").value;
+    const startDisplay = inputDateToDisplay(startVal);
+    const endDisplay = inputDateToDisplay(endVal);
+    const otMult = num(document.getElementById("f-ot-mult").value) || 1.5;
+    const dtMult = num(document.getElementById("f-dt-mult").value) || 2;
+
+    const groups = new Map();
+    let addressWarnings = 0;
+
+    allRows.forEach(r => {
+      const externalId = String(r["Crew Member External ID"]).trim();
+      const name = String(r["Crew Member Name"]).trim();
+      const title = (r["Position Title"] || "").toString().trim();
+      const key = externalId + "||" + title;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          externalId, name, title,
+          rows: []
+        });
+      }
+      const jobDate = parseJobDate(r["Job Date"]);
+      groups.get(key).rows.push({
+        jobDate,
+        address: r["Job Address"],
+        wage: num(r["Wage"]),
+        regHours: num(r["Regular Hours"]),
+        otHours: num(r["Overtime Hours"]),
+        dtHours: num(r["Doubletime Hours"]),
+        billReg: num(r["Cost per Hour (Regular)"]),
+        billOT: num(r["Cost per Hour (OT)"]),
+        billDT: num(r["Cost per Hour (DT)"]),
+        cost: num(r["Cost"])
+      });
+    });
+
+    // Assign unique-ish Assignment IDs when a person has multiple title groups
+    const idCounts = new Map();
+    groups.forEach(g => { idCounts.set(g.externalId, (idCounts.get(g.externalId) || 0) + 1); });
+    const idSeen = new Map();
+
+    const output = [];
+    groups.forEach(g => {
+      g.rows.sort((a, b) => (a.jobDate || 0) - (b.jobDate || 0));
+      const latest = g.rows[g.rows.length - 1];
+
+      const regPay = latest.wage;
+      const regBill = latest.billReg;
+      const otPay = round2(latest.wage * otMult);
+      const otBill = latest.billOT;
+      const dtPay = round2(latest.wage * dtMult);
+      const dtBill = latest.billDT;
+
+      const sumReg = round2(g.rows.reduce((s, x) => s + x.regHours, 0));
+      const sumOT = round2(g.rows.reduce((s, x) => s + x.otHours, 0));
+      const sumDT = round2(g.rows.reduce((s, x) => s + x.dtHours, 0));
+      const monthlyBillable = round2(g.rows.reduce((s, x) => s + x.cost, 0));
+
+      const addr = parseAddress(latest.address);
+      if (!addr.city || !addr.state) addressWarnings++;
+
+      let assignmentId = g.externalId;
+      const n = idCounts.get(g.externalId);
+      if (n > 1) {
+        const seen = (idSeen.get(g.externalId) || 0) + 1;
+        idSeen.set(g.externalId, seen);
+        assignmentId = g.externalId + "-" + seen;
+      }
+
+      output.push({
+        "Supplier Name": SUPPLIER_NAME,
+        "Assignment ID": assignmentId,
+        "Associate Name": g.name,
+        "Supervisor Name": supervisor,
+        "Job Title": g.title,
+        "Job Category": state.titleCategoryMap[g.title] || "",
+        "Department": department,
+        "Division": division,
+        "Start Date": startDisplay,
+        "End Date": endDisplay,
+        "Plant Address": addr.street,
+        "Plant City": addr.city,
+        "Plant State": addr.state,
+        "Regular Time Pay Rate": regPay,
+        "Regular Time Bill Rate": regBill,
+        "Regular Time Markup": regPay ? round2(regBill / regPay) : "",
+        "Overtime Pay Rate": otPay,
+        "Overtime Bill Rate": otBill,
+        "Overtime Markup": otPay ? round2(otBill / otPay) : "",
+        "Double Time Pay Rate": dtPay,
+        "Double Time Bill Rate": dtBill,
+        "Double Time Markup": dtPay ? round2(dtBill / dtPay) : "",
+        "Sum Regular Time Bill Hours": sumReg,
+        "Sum Overtime Bill Hours": sumOT,
+        "Sum Double Time Bill Hours": sumDT,
+        "Monthly Billable Amount": monthlyBillable
+      });
+    });
+
+    output.sort((a, b) => a["Associate Name"].localeCompare(b["Associate Name"]));
+
+    state.generated = output;
+
+    if (addressWarnings > 0) {
+      warnEl.textContent = addressWarnings + " row(s) had a job address that couldn't be fully split into city/state — check the Plant City / Plant State cells (highlighted) before pasting.";
+      warnEl.classList.add("show");
+    }
+    infoEl.textContent = "Generated " + output.length + " row(s) from " + allRows.length + " source shift record(s).";
+    infoEl.classList.add("show");
+
+    renderResults(output);
+  }
+
+  // ---------- Results table rendering ----------
+
+  const NUMERIC_COLS = new Set([
+    "Regular Time Pay Rate", "Regular Time Bill Rate", "Regular Time Markup",
+    "Overtime Pay Rate", "Overtime Bill Rate", "Overtime Markup",
+    "Double Time Pay Rate", "Double Time Bill Rate", "Double Time Markup",
+    "Sum Regular Time Bill Hours", "Sum Overtime Bill Hours", "Sum Double Time Bill Hours",
+    "Monthly Billable Amount"
+  ]);
+  const SELECT_COLS = {
+    "Job Category": JOB_CATEGORY_OPTIONS,
+    "Division": [
+      "Consumer: Food & Beverage", "Consumer: Merchandising Displays", "Consumer: Multi-Packing Solutions",
+      "Corrugated: Corrugated Container", "Home Office", "Mills: Consumer", "Mills: Containerboard",
+      "Mills: Recycling", "Canada"
+    ]
+  };
+
+  function renderResults(rows) {
+    const head = document.getElementById("results-head");
+    head.innerHTML = "";
+    COLUMNS.forEach(c => {
+      const th = document.createElement("th");
+      th.textContent = c;
+      head.appendChild(th);
+    });
+
+    const body = document.getElementById("results-body");
+    body.innerHTML = "";
+    rows.forEach((row, rIdx) => {
+      const tr = document.createElement("tr");
+      COLUMNS.forEach(col => {
+        const td = document.createElement("td");
+        if (col === "Plant City" || col === "Plant State") {
+          if (!row[col]) td.classList.add("warn-cell");
+        }
+        if (SELECT_COLS[col]) {
+          const sel = document.createElement("select");
+          const blank = document.createElement("option");
+          blank.value = ""; blank.textContent = "—";
+          sel.appendChild(blank);
+          SELECT_COLS[col].forEach(opt => {
+            const o = document.createElement("option");
+            o.value = opt; o.textContent = opt;
+            if (opt === row[col]) o.selected = true;
+            sel.appendChild(o);
+          });
+          sel.addEventListener("change", () => { rows[rIdx][col] = sel.value; });
+          td.appendChild(sel);
+        } else {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = row[col] === null || row[col] === undefined ? "" : row[col];
+          if (NUMERIC_COLS.has(col)) td.classList.add("num");
+          input.addEventListener("input", () => { rows[rIdx][col] = input.value; });
+          td.appendChild(input);
+        }
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+
+    renderSummary(rows);
+    document.getElementById("results-card").classList.remove("hidden");
+  }
+
+  function renderSummary(rows) {
+    const strip = document.getElementById("summary-strip");
+    const totalReg = rows.reduce((s, r) => s + num(r["Sum Regular Time Bill Hours"]), 0);
+    const totalOT = rows.reduce((s, r) => s + num(r["Sum Overtime Bill Hours"]), 0);
+    const totalDT = rows.reduce((s, r) => s + num(r["Sum Double Time Bill Hours"]), 0);
+    const totalBillable = rows.reduce((s, r) => s + num(r["Monthly Billable Amount"]), 0);
+    const stats = [
+      ["Associates", rows.length],
+      ["Reg. hours", round2(totalReg).toLocaleString()],
+      ["OT hours", round2(totalOT).toLocaleString()],
+      ["DT hours", round2(totalDT).toLocaleString()],
+      ["Total billable", "$" + round2(totalBillable).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]
+    ];
+    strip.innerHTML = "";
+    stats.forEach(([label, value]) => {
+      const div = document.createElement("div");
+      div.className = "stat";
+      div.innerHTML = '<div class="n">' + value + '</div><div class="l">' + label + '</div>';
+      strip.appendChild(div);
+    });
+  }
+
+  // ---------- Copy / download ----------
+
+  function toTSV(rows, includeHeader) {
+    const lines = [];
+    if (includeHeader) lines.push(COLUMNS.join("\t"));
+    rows.forEach(r => {
+      lines.push(COLUMNS.map(c => {
+        const v = r[c] === null || r[c] === undefined ? "" : r[c];
+        return String(v).replace(/\t/g, " ").replace(/\r?\n/g, " ");
+      }).join("\t"));
+    });
+    return lines.join("\n");
+  }
+
+  async function copyToClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    }
+  }
+
+  document.getElementById("btn-copy").addEventListener("click", async () => {
+    if (!state.generated) return;
+    const ok = await copyToClipboard(toTSV(state.generated, false));
+    showCopyHint(ok, false);
+  });
+  document.getElementById("btn-copy-header").addEventListener("click", async () => {
+    if (!state.generated) return;
+    const ok = await copyToClipboard(toTSV(state.generated, true));
+    showCopyHint(ok, true);
+  });
+
+  function showCopyHint(ok, withHeader) {
+    const el = document.getElementById("copy-hint");
+    el.textContent = ok
+      ? ("Copied " + state.generated.length + " row(s)" + (withHeader ? " with header" : "") + " to your clipboard.")
+      : "Copy failed — select the table manually and use Ctrl/Cmd+C.";
+  }
+
+  document.getElementById("btn-download").addEventListener("click", () => {
+    if (!state.generated) return;
+    const ws = XLSX.utils.json_to_sheet(state.generated, { header: COLUMNS });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Active Worker Report");
+    XLSX.writeFile(wb, "Active_Worker_Report_Formatted.xlsx");
+  });
+
+  document.getElementById("btn-generate").addEventListener("click", generate);
+
+})();
+</script>
+</body>
+</html>

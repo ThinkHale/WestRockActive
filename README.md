@@ -1,0 +1,54 @@
+# WestRock Active Worker Report Formatter
+
+A single-page, browser-only tool that reformats the **WestRock Bolingbrook**
+and **WestRock Indirect** exports into the column layout used by the client's
+**Active Worker Report**, so the result can be copied and pasted straight
+into that shared spreadsheet without editing it directly.
+
+Live tool: enable GitHub Pages for this repo (Settings → Pages → Source:
+GitHub Actions) and it will be available at:
+
+```
+https://thinkhale.github.io/WestRockActive/
+```
+
+## What it does
+
+1. You upload the Bolingbrook and/or Indirect `.xlsx` exports (both share the
+   same column layout: one row per worker per shift).
+2. You fill in a few values that aren't present in the source exports but are
+   required by the Active Worker Report (Supervisor Name, Division, Job
+   Category per job title, the reporting period's Start/End Date).
+3. The tool groups every shift row by **worker + job title** and sums hours
+   and cost across the whole export, producing one row per associate
+   assignment with:
+   - Regular/Overtime/Double-Time **pay rate**, **bill rate**, and **markup**
+     (pay rate for OT/DT is derived as base wage × a configurable multiplier,
+     since the source files don't report it directly — bill rates are taken
+     straight from the source "Cost per Hour" columns).
+   - Summed Regular/Overtime/Double-Time bill hours for the period.
+   - Total Monthly Billable Amount (sum of the source "Cost" column).
+   - Plant Address/City/State parsed out of the source "Job Address" field.
+4. Every cell in the resulting table is editable in the browser before you
+   copy it, so you can fix anything the automatic mapping got wrong (e.g. an
+   address that didn't split cleanly, or a job category).
+5. Click **Copy table** and paste into the first empty row of the client's
+   Active Worker Report — column order matches the Template sheet exactly.
+   A **Download as .xlsx** button is also available for keeping a local copy.
+
+Everything runs client-side in the browser (via
+[SheetJS](https://sheetjs.com/) loaded from a CDN) — uploaded files are never
+sent to a server.
+
+## Assumptions worth double-checking
+
+- **Assignment ID** isn't present in the source data, so it defaults to the
+  worker's "Crew Member External ID" (with a numeric suffix if the same
+  person appears under more than one job title). Edit if your client expects
+  a different ID scheme.
+- **Start Date / End Date** represent the reporting period, not necessarily
+  each associate's actual assignment start date, since the source exports
+  only cover the shifts within that period.
+- When a worker's pay rate changed mid-period (e.g. a raise), the **most
+  recent** rate in the export is used as their current rate; all hours for
+  that worker/title are still summed across the full period.
