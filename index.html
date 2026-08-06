@@ -552,6 +552,35 @@
     return new Date(year, parseInt(m[1], 10) - 1, parseInt(m[2], 10));
   }
 
+  function excelHourOf(v) {
+    if (v === null || v === undefined || v === "") return null;
+    if (v instanceof Date) return v.getHours();
+    if (typeof v === "number") {
+      const frac = v - Math.floor(v);
+      return Math.floor(frac * 24 + 1e-6) % 24;
+    }
+    const s = String(v).trim();
+    const m = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+    if (m) {
+      let h = parseInt(m[1], 10);
+      const ampm = m[4];
+      if (ampm) {
+        if (/PM/i.test(ampm) && h !== 12) h += 12;
+        if (/AM/i.test(ampm) && h === 12) h = 0;
+      }
+      return h % 24;
+    }
+    return null;
+  }
+
+  // Source exports don't always encode the shift in the job title (e.g. "Warehouse
+  // Associate" can run both a morning and an afternoon shift). Clock-in time reliably
+  // separates them: pre-noon start times cluster as "A Shift", afternoon/evening as "B Shift".
+  function deriveShiftTag(hour) {
+    if (hour === null) return "";
+    return hour < 12 ? "A Shift" : "B Shift";
+  }
+
   function parseAddress(addr) {
     if (!addr) return { street: "", city: "", state: "" };
     const parts = String(addr).split(",").map(p => p.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -614,10 +643,11 @@
       const externalId = String(r["Crew Member External ID"]).trim();
       const name = String(r["Crew Member Name"]).trim();
       const title = (r["Position Title"] || "").toString().trim();
-      const key = externalId + "||" + title;
+      const shiftTag = deriveShiftTag(excelHourOf(r["Time In"]));
+      const key = externalId + "||" + title + "||" + shiftTag;
       if (!groups.has(key)) {
         groups.set(key, {
-          externalId, name, title,
+          externalId, name, title, shiftTag,
           rows: []
         });
       }
@@ -669,12 +699,20 @@
         assignmentId = g.externalId + "-" + seen;
       }
 
+      // Only append the derived shift tag when the source title doesn't already spell it out
+      // (e.g. "Production Associate - A Shift" is left as-is; "Warehouse Associate" becomes
+      // "Warehouse Associate - A Shift" / "- B Shift" so split rows are distinguishable).
+      let displayTitle = g.title;
+      if (g.shiftTag && !/shift/i.test(g.title)) {
+        displayTitle = g.title + " - " + g.shiftTag;
+      }
+
       output.push({
         "Supplier Name": SUPPLIER_NAME,
         "Assignment ID": assignmentId,
         "Associate Name": g.name,
         "Supervisor Name": supervisor,
-        "Job Title": g.title,
+        "Job Title": displayTitle,
         "Job Category": state.titleCategoryMap[g.title] || "",
         "Department": department,
         "Division": division,
