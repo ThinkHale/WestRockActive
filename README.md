@@ -19,8 +19,8 @@ https://thinkhale.github.io/WestRockActive/
 2. You fill in a few values that aren't present in the source exports but are
    required by the Active Worker Report (Supervisor Name, Division, Job
    Category per job title, the reporting period's Start/End Date).
-3. The tool groups every shift row by **worker + job title** and sums hours
-   and cost across the whole export, producing one row per associate
+3. The tool groups every shift row by **worker + job title + shift** and sums
+   hours and cost across the whole export, producing one row per associate
    assignment with:
    - Regular/Overtime/Double-Time **pay rate**, **bill rate**, and **markup**
      (pay rate for OT/DT is derived as base wage × a configurable multiplier,
@@ -42,6 +42,14 @@ sent to a server.
 
 ## Assumptions worth double-checking
 
+- **Multiple shifts.** If a worker appears under the same job title on both a
+  morning and an afternoon/evening shift (common for titles like "Warehouse
+  Associate" that don't spell out the shift), those are split into separate
+  line items. The shift is inferred from each shift's clock-in time
+  (before noon = "A Shift", after = "B Shift") since the source exports don't
+  always label it. When the source job title already says which shift it is
+  (e.g. "Production Associate - A Shift"), that's used as-is and hours are
+  only combined across rows with the *same* stated shift.
 - **Assignment ID** isn't present in the source data, so it defaults to the
   worker's "Crew Member External ID" (with a numeric suffix if the same
   person appears under more than one job title). Edit if your client expects
