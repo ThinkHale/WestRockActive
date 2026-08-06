@@ -32,9 +32,16 @@ https://thinkhale.github.io/WestRockActive/
 4. Every cell in the resulting table is editable in the browser before you
    copy it, so you can fix anything the automatic mapping got wrong (e.g. an
    address that didn't split cleanly, or a job category).
-5. Click **Copy table** and paste into the first empty row of the client's
-   Active Worker Report — column order matches the Template sheet exactly.
-   A **Download as .xlsx** button is also available for keeping a local copy.
+5. The client's Active Worker Report is protected and rejects a paste into
+   columns P, S, V, and Z (Regular/Overtime/Double Time Markup and Monthly
+   Billable Amount) — those are almost certainly calculated automatically on
+   their end. So instead of one big copy, the tool gives you four small
+   **paste blocks** (A–O, Q–R, T–U, W–Y) that skip the locked columns
+   entirely. Copy each block and paste it starting at the column named on its
+   button (e.g. "Copy → paste at Q") — since each block's width exactly
+   matches its target range, it lands correctly without ever touching a
+   locked cell. A **Download full table as .xlsx** button is also available,
+   with all 26 columns, for keeping a local record.
 
 Everything runs client-side in the browser (via
 [SheetJS](https://sheetjs.com/) loaded from a CDN) — uploaded files are never

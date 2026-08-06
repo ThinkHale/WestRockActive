@@ -276,6 +276,38 @@
     font-size: 0.8rem;
     color: var(--text-muted);
   }
+  .paste-blocks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .paste-block {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #fbfcfd;
+  }
+  .paste-block .pb-title {
+    font-weight: 700;
+    font-size: 0.88rem;
+    margin-bottom: 2px;
+  }
+  .paste-block .pb-cols {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+  }
+  .paste-block button { width: 100%; }
+  th.locked-col, td.locked-col {
+    background: repeating-linear-gradient(45deg, #f2f2f2, #f2f2f2 6px, #e8e8e8 6px, #e8e8e8 12px) !important;
+  }
+  th.locked-col { color: #e8e8e8; }
+  td.locked-col input {
+    color: var(--text-muted);
+    font-style: italic;
+    background: transparent !important;
+  }
   code {
     background: #eef1f4;
     padding: 1px 5px;
@@ -390,16 +422,19 @@
 
   <section class="card hidden" id="results-card">
     <h2><span class="step-num">5</span> Review &amp; copy into the Active Worker Report</h2>
-    <p class="sub">Every cell below is editable. Once it looks right, copy it and paste directly into the client's spreadsheet starting at the first empty data row (below the header row). Column order matches the Template sheet exactly, so a straight paste will land correctly.</p>
+    <p class="sub">Every cell below is editable. The client sheet is protected and won't accept a paste into columns P, S, V, or Z (Regular/Overtime/Double Time Markup and Monthly Billable Amount) &mdash; those are almost certainly calculated automatically on their end from the pay/bill rate and hours columns. Copy the blocks below one at a time and paste each into the matching starting column so you never touch a locked cell.</p>
 
     <div class="summary-strip" id="summary-strip"></div>
 
+    <div class="actions" style="margin-bottom:4px;">
+      <label style="font-weight:400;"><input type="checkbox" id="chk-header" /> Include header row when copying</label>
+    </div>
+    <div class="paste-blocks" id="paste-blocks"></div>
     <div class="actions">
-      <button class="primary" id="btn-copy">Copy table (no header)</button>
-      <button class="secondary" id="btn-copy-header">Copy with header row</button>
-      <button class="secondary" id="btn-download">Download as .xlsx</button>
+      <button class="secondary" id="btn-download">Download full table as .xlsx</button>
       <span class="copy-hint" id="copy-hint"></span>
     </div>
+    <p class="placeholder-note">The downloaded .xlsx keeps all 26 columns (including the locked ones) for your own records &mdash; it isn't meant to be pasted as-is.</p>
 
     <div class="table-wrap" style="margin-top:14px;">
       <table class="results" id="results-table">
@@ -753,6 +788,32 @@
 
   // ---------- Results table rendering ----------
 
+  // Columns the client's spreadsheet protection rejects a paste into (P, S, V, Z) —
+  // these are derived values almost certainly calculated by formula on their end.
+  const LOCKED_COLUMNS = new Set([
+    "Regular Time Markup", "Overtime Markup", "Double Time Markup", "Monthly Billable Amount"
+  ]);
+
+  function colLetter(i) { return String.fromCharCode(65 + i); }
+
+  // Splits COLUMNS into contiguous runs that skip every locked column, so each run can be
+  // copied and pasted as one rectangular block without ever landing on a protected cell.
+  function computePasteBlocks() {
+    const blocks = [];
+    let start = null;
+    for (let i = 0; i < COLUMNS.length; i++) {
+      const locked = LOCKED_COLUMNS.has(COLUMNS[i]);
+      if (!locked) {
+        if (start === null) start = i;
+      } else if (start !== null) {
+        blocks.push([start, i - 1]);
+        start = null;
+      }
+    }
+    if (start !== null) blocks.push([start, COLUMNS.length - 1]);
+    return blocks;
+  }
+
   const NUMERIC_COLS = new Set([
     "Regular Time Pay Rate", "Regular Time Bill Rate", "Regular Time Markup",
     "Overtime Pay Rate", "Overtime Bill Rate", "Overtime Markup",
@@ -772,9 +833,11 @@
   function renderResults(rows) {
     const head = document.getElementById("results-head");
     head.innerHTML = "";
-    COLUMNS.forEach(c => {
+    COLUMNS.forEach((c, i) => {
       const th = document.createElement("th");
-      th.textContent = c;
+      const locked = LOCKED_COLUMNS.has(c);
+      th.textContent = (locked ? "🔒 " : "") + colLetter(i) + " · " + c;
+      if (locked) { th.classList.add("locked-col"); th.title = "Protected on the client sheet — not included in the copy blocks below."; }
       head.appendChild(th);
     });
 
@@ -784,6 +847,8 @@
       const tr = document.createElement("tr");
       COLUMNS.forEach(col => {
         const td = document.createElement("td");
+        const locked = LOCKED_COLUMNS.has(col);
+        if (locked) td.classList.add("locked-col");
         if (col === "Plant City" || col === "Plant State") {
           if (!row[col]) td.classList.add("warn-cell");
         }
@@ -805,7 +870,12 @@
           input.type = "text";
           input.value = row[col] === null || row[col] === undefined ? "" : row[col];
           if (NUMERIC_COLS.has(col)) td.classList.add("num");
-          input.addEventListener("input", () => { rows[rIdx][col] = input.value; });
+          if (locked) {
+            input.readOnly = true;
+            input.title = "Protected on the client sheet — shown for reference only, not copied.";
+          } else {
+            input.addEventListener("input", () => { rows[rIdx][col] = input.value; });
+          }
           td.appendChild(input);
         }
         tr.appendChild(td);
@@ -814,6 +884,7 @@
     });
 
     renderSummary(rows);
+    renderPasteBlocks();
     document.getElementById("results-card").classList.remove("hidden");
   }
 
@@ -841,11 +912,14 @@
 
   // ---------- Copy / download ----------
 
-  function toTSV(rows, includeHeader) {
+  function toTSV(rows, includeHeader, startIdx, endIdx) {
+    const s = startIdx === undefined ? 0 : startIdx;
+    const e = endIdx === undefined ? COLUMNS.length - 1 : endIdx;
+    const cols = COLUMNS.slice(s, e + 1);
     const lines = [];
-    if (includeHeader) lines.push(COLUMNS.join("\t"));
+    if (includeHeader) lines.push(cols.join("\t"));
     rows.forEach(r => {
-      lines.push(COLUMNS.map(c => {
+      lines.push(cols.map(c => {
         const v = r[c] === null || r[c] === undefined ? "" : r[c];
         return String(v).replace(/\t/g, " ").replace(/\r?\n/g, " ");
       }).join("\t"));
@@ -872,22 +946,42 @@
     }
   }
 
-  document.getElementById("btn-copy").addEventListener("click", async () => {
-    if (!state.generated) return;
-    const ok = await copyToClipboard(toTSV(state.generated, false));
-    showCopyHint(ok, false);
-  });
-  document.getElementById("btn-copy-header").addEventListener("click", async () => {
-    if (!state.generated) return;
-    const ok = await copyToClipboard(toTSV(state.generated, true));
-    showCopyHint(ok, true);
-  });
+  function renderPasteBlocks() {
+    const container = document.getElementById("paste-blocks");
+    container.innerHTML = "";
+    computePasteBlocks().forEach(([s, e], idx) => {
+      const startLetter = colLetter(s), endLetter = colLetter(e);
+      const rangeLabel = s === e ? startLetter : (startLetter + "–" + endLetter);
 
-  function showCopyHint(ok, withHeader) {
+      const div = document.createElement("div");
+      div.className = "paste-block";
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "pb-title";
+      titleDiv.textContent = "Block " + (idx + 1) + " · columns " + rangeLabel;
+      const colsDiv = document.createElement("div");
+      colsDiv.className = "pb-cols";
+      colsDiv.textContent = COLUMNS[s] + (e > s ? " … " + COLUMNS[e] : "");
+      const btn = document.createElement("button");
+      btn.className = "primary";
+      btn.textContent = "Copy → paste at " + startLetter;
+      btn.addEventListener("click", async () => {
+        if (!state.generated) return;
+        const includeHeader = document.getElementById("chk-header").checked;
+        const ok = await copyToClipboard(toTSV(state.generated, includeHeader, s, e));
+        showCopyHint(ok, includeHeader, rangeLabel, startLetter);
+      });
+      div.appendChild(titleDiv);
+      div.appendChild(colsDiv);
+      div.appendChild(btn);
+      container.appendChild(div);
+    });
+  }
+
+  function showCopyHint(ok, withHeader, rangeLabel, startLetter) {
     const el = document.getElementById("copy-hint");
     el.textContent = ok
-      ? ("Copied " + state.generated.length + " row(s)" + (withHeader ? " with header" : "") + " to your clipboard.")
-      : "Copy failed — select the table manually and use Ctrl/Cmd+C.";
+      ? ("Copied block " + rangeLabel + " (" + state.generated.length + " row(s)" + (withHeader ? " + header" : "") + ") — paste starting at column " + startLetter + " in the client sheet.")
+      : "Copy failed — select that block's cells manually and use Ctrl/Cmd+C.";
   }
 
   document.getElementById("btn-download").addEventListener("click", () => {
