@@ -514,8 +514,14 @@
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: null, raw: true });
           const clean = rows.filter(r => r["Crew Member External ID"] && r["Crew Member Name"]);
           onParsed(clean);
-          status.className = "file-status ok";
-          status.textContent = "✓ " + file.name + " — " + clean.length + " rows loaded";
+          if (clean.length === 0) {
+            const foundCols = rows.length ? Object.keys(rows[0]).slice(0, 6).join(", ") : "(no columns detected)";
+            status.className = "file-status err";
+            status.textContent = "⚠ " + file.name + " — found " + rows.length + " row(s) but none had the expected \"Crew Member External ID\" / \"Crew Member Name\" columns. Is this the right export? Columns seen: " + foundCols;
+          } else {
+            status.className = "file-status ok";
+            status.textContent = "✓ " + file.name + " — " + clean.length + " rows loaded";
+          }
           refreshReadiness();
         } catch (err) {
           console.error(err);
@@ -692,7 +698,12 @@
     infoEl.classList.remove("show");
 
     const allRows = [].concat(state.directRows || [], state.indirectRows || []);
-    if (!allRows.length) return;
+    if (!allRows.length) {
+      warnEl.textContent = "No usable rows were found in the uploaded file(s) — check the status line under each upload box above. It likely means the file's columns didn't match what this tool expects (see the ⚠ message there for details).";
+      warnEl.classList.add("show");
+      document.getElementById("results-card").classList.add("hidden");
+      return;
+    }
 
     const supervisor = document.getElementById("f-supervisor").value.trim();
     const division = document.getElementById("f-division").value;
