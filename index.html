@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>WestRock Active Worker Report Formatter</title>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
 <style>
   :root {
     --navy: #0f2a43;
@@ -506,6 +506,9 @@
       const reader = new FileReader();
       reader.onload = function (e) {
         try {
+          if (typeof XLSX === "undefined") {
+            throw new Error("The spreadsheet-reading library didn't load. Try reloading the page (Ctrl/Cmd+Shift+R); if that doesn't help, this browser or network may be blocking one of this site's files.");
+          }
           const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
           const sheetName = wb.SheetNames[0];
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: null, raw: true });
