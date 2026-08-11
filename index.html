@@ -115,6 +115,7 @@
     display: none;
   }
   .file-status.ok { color: var(--green); display: block; }
+  .file-status.warn { color: var(--amber); display: block; }
   .file-status.err { color: var(--red); display: block; }
 
   .field-grid {
@@ -512,12 +513,18 @@
           const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
           const sheetName = wb.SheetNames[0];
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: null, raw: true });
-          const clean = rows.filter(r => r["Crew Member External ID"] && r["Crew Member Name"]);
+          // "Crew Member External ID" is preferred as the worker identity key but isn't always
+          // present in every export configuration — fall back to name-only so those files still work.
+          const clean = rows.filter(r => r["Crew Member Name"]);
+          const missingExternalId = clean.length > 0 && clean.every(r => !r["Crew Member External ID"]);
           onParsed(clean);
           if (clean.length === 0) {
             const foundCols = rows.length ? Object.keys(rows[0]).slice(0, 6).join(", ") : "(no columns detected)";
             status.className = "file-status err";
-            status.textContent = "⚠ " + file.name + " — found " + rows.length + " row(s) but none had the expected \"Crew Member External ID\" / \"Crew Member Name\" columns. Is this the right export? Columns seen: " + foundCols;
+            status.textContent = "⚠ " + file.name + " — found " + rows.length + " row(s) but none had the expected \"Crew Member Name\" column. Is this the right export? Columns seen: " + foundCols;
+          } else if (missingExternalId) {
+            status.className = "file-status warn";
+            status.textContent = "✓ " + file.name + " — " + clean.length + " rows loaded, but no \"Crew Member External ID\" column was found — using worker name as the identity key instead, so double-check Assignment ID in the results.";
           } else {
             status.className = "file-status ok";
             status.textContent = "✓ " + file.name + " — " + clean.length + " rows loaded";
@@ -719,7 +726,9 @@
     let addressWarnings = 0;
 
     allRows.forEach(r => {
-      const externalId = String(r["Crew Member External ID"]).trim();
+      // Not every export includes "Crew Member External ID" — fall back to the worker's
+      // name as the identity key so those files still group correctly.
+      const externalId = String(r["Crew Member External ID"] || r["Crew Member Name"]).trim();
       const name = String(r["Crew Member Name"]).trim();
       const rawTitle = (r["Position Title"] || "").toString().trim();
       const title = stripShiftFromTitle(rawTitle);
